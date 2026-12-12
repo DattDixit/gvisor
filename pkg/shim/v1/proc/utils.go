@@ -101,10 +101,14 @@ func receiveMaster(ctx context.Context, socket *runc.Socket) (console.Console, e
 		return r.console, r.err
 	case <-ctx.Done():
 		socket.Close()
-		// Wait for the receiver so that it doesn't outlive the socket.
-		if r := <-ch; r.err == nil {
-			r.console.Close()
-		}
-		return nil, fmt.Errorf("timed out waiting for the OCI runtime to send the pty master on console socket %q: %w", path, ctx.Err())
+		// Closing the socket stops Accept but not a read on an accepted
+		// connection, so don't wait for the receiver. Close any master that
+		// arrives late.
+		go func() {
+			if r := <-ch; r.err == nil {
+				r.console.Close()
+			}
+		}()
+		return nil, fmt.Errorf("stopped waiting for the OCI runtime to send the pty master on console socket %q: %w", path, context.Cause(ctx))
 	}
 }

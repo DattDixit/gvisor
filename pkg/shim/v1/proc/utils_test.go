@@ -88,7 +88,6 @@ func TestGetLastRuntimeErrorNoLog(t *testing.T) {
 
 // TestReceiveMasterTimeout verifies that receiveMaster returns once ctx is done
 // if the OCI runtime never connects to the console socket.
-// See gvisor.dev/issue/18137.
 func TestReceiveMasterTimeout(t *testing.T) {
 	socket, err := runc.NewTempConsoleSocket()
 	if err != nil {
@@ -125,7 +124,7 @@ func TestReceiveMaster(t *testing.T) {
 
 	master, _, err := console.NewPty()
 	if err != nil {
-		t.Skipf("cannot create pty: %v", err)
+		t.Fatalf("cannot create pty: %v", err)
 	}
 	defer master.Close()
 
