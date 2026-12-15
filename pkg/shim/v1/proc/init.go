@@ -16,6 +16,7 @@
 package proc
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -509,9 +510,19 @@ func (p *Init) watchSandboxExit() (<-chan int, func()) {
 	return exit, sync.OnceFunc(func() { close(done) })
 }
 
-// sandboxExitStatus waits for the sandbox exit status from watchSandboxExit.
+// sandboxExitStatus returns the sandbox exit status from watchSandboxExit. It
+// waits for the reaper only if the sandbox process has already exited, so other
+// `runsc wait` failures are still handled right away.
 func (p *Init) sandboxExitStatus(exit <-chan int) (int, bool) {
 	if exit == nil {
+		return 0, false
+	}
+	select {
+	case s := <-exit:
+		return s, true
+	default:
+	}
+	if !processExited(p.pid) {
 		return 0, false
 	}
 	select {
@@ -520,6 +531,23 @@ func (p *Init) sandboxExitStatus(exit <-chan int) (int, bool) {
 	case <-time.After(sandboxExitTimeout):
 		return 0, false
 	}
+}
+
+// processExited returns true if pid has exited, whether or not it has been
+// reaped yet.
+func processExited(pid int) bool {
+	stat, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+	if err != nil {
+		return errors.Is(err, os.ErrNotExist)
+	}
+	// The state follows the command name, which is in parentheses and may
+	// contain spaces.
+	i := bytes.LastIndexByte(stat, ')')
+	if i < 0 || i+2 >= len(stat) {
+		return false
+	}
+	state := stat[i+2]
+	return state == 'Z' || state == 'X'
 }
 
 // Restore restores the container from a snapshot.
